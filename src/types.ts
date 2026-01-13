@@ -27,7 +27,6 @@ export interface ParsedSpan {
 export interface ServiceNode {
   name: string;
   spanCount: number;
-  errorCount: number;
   avgDurationMs: number;
 }
 

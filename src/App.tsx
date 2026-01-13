@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseOtelJson } from './otelParser';
 import { ParsedSpan, ParsedTrace, ServiceEdge, ServiceNode, SpanNode } from './types';
 
@@ -116,6 +116,7 @@ const samplePlaceholder = `{
               "traceId": "a1",
               "spanId": "s1",
               "name": "POST /checkout",
+              "kind": 3,
               "startTimeUnixNano": "1700000000000000000",
               "endTimeUnixNano": "1700000000500000000",
               "status": { "code": 1 }
@@ -125,8 +126,30 @@ const samplePlaceholder = `{
               "spanId": "s2",
               "parentSpanId": "s1",
               "name": "charge card",
+              "kind": 3,
               "startTimeUnixNano": "1700000000050000000",
               "endTimeUnixNano": "1700000000450000000",
+              "status": { "code": 1 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [{ "key": "service.name", "value": { "stringValue": "payments" } }]
+      },
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "traceId": "a1",
+              "spanId": "s3",
+              "parentSpanId": "s2",
+              "name": "POST /charge",
+              "kind": 2,
+              "startTimeUnixNano": "1700000000100000000",
+              "endTimeUnixNano": "1700000000400000000",
               "status": { "code": 1 }
             }
           ]
@@ -318,7 +341,8 @@ export default function App() {
 }
 
 function buildServiceMap(trace: ParsedTrace): { nodes: ServiceNode[]; edges: ServiceEdge[] } {
-  const nodeMap = new Map<string, { spanCount: number; errorCount: number; durationSum: number }>();
+  console.log("trace", trace);
+  const nodeMap = new Map<string, { spanCount: number; durationSum: number }>();
   const spanById = new Map(trace.spans.map((s) => [s.spanId, s]));
   const edgeMap = new Map<
     string,
@@ -327,10 +351,9 @@ function buildServiceMap(trace: ParsedTrace): { nodes: ServiceNode[]; edges: Ser
   const childrenByParent = new Map<string, ParsedSpan[]>();
 
   const ensureNode = (name: string, span: ParsedSpan) => {
-    const node = nodeMap.get(name) || { spanCount: 0, errorCount: 0, durationSum: 0 };
+    const node = nodeMap.get(name) || { spanCount: 0, durationSum: 0 };
     node.spanCount += 1;
     node.durationSum += span.durationMs;
-    if (span.statusCode === 'ERROR') node.errorCount += 1;
     nodeMap.set(name, node);
   };
 
@@ -356,7 +379,8 @@ function buildServiceMap(trace: ParsedTrace): { nodes: ServiceNode[]; edges: Ser
       (parent.serviceName ?? 'unknown') !== service
     ) {
       const source = parent.serviceName ?? 'unknown';
-      recordEdge(edgeMap, source, service, parent);
+      // Use the server span to count errors on this edge
+      recordEdge(edgeMap, source, service, span);
       ensureNode(source, parent);
       return;
     }
@@ -380,7 +404,6 @@ function buildServiceMap(trace: ParsedTrace): { nodes: ServiceNode[]; edges: Ser
   const nodes: ServiceNode[] = Array.from(nodeMap.entries()).map(([name, v]) => ({
     name,
     spanCount: v.spanCount,
-    errorCount: v.errorCount,
     avgDurationMs: v.spanCount ? v.durationSum / v.spanCount : 0,
   }));
 
@@ -416,7 +439,10 @@ function recordEdge(
   };
   edge.count += 1;
   edge.durationSum += span.durationMs;
-  if (span.statusCode === 'ERROR') edge.errorCount += 1;
+  const statusCode = span.statusCode ? String(span.statusCode).toUpperCase() : null;
+  if (statusCode === 'ERROR' || statusCode === '2') {
+    edge.errorCount += 1;
+  }
   edgeMap.set(key, edge);
 }
 
@@ -430,50 +456,78 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
   }
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ scale: 1, tx: 0, ty: 0 });
   const [panning, setPanning] = useState(false);
   const lastPos = useRef<{ x: number; y: number; id: number } | null>(null);
+  const panAccum = useRef({ dx: 0, dy: 0 });
+  const panRaf = useRef<number | null>(null);
+  const scaleRef = useRef(1);
+  const keyPanDir = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const keyPanRaf = useRef<number | null>(null);
+  const keyPanLastTs = useRef<number | null>(null);
 
-  const onWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-    e.preventDefault();
-    const { offsetX, offsetY, deltaY } = e.nativeEvent;
-    const factor = deltaY > 0 ? 0.95 : 1.05;
-    const newScale = Math.min(4, Math.max(0.5, viewport.scale * factor));
+  const { positions, width, height } = layoutServiceMap(data);
+
+  scaleRef.current = viewport.scale;
+
+  useEffect(() => {
+    containerRef.current?.focus();
+  }, [data.edges.length]);
+
+  useEffect(() => {
     const svg = svgRef.current;
-    if (!svg) {
-      setViewport((v) => ({ ...v, scale: newScale }));
-      return;
-    }
-    const { left, top } = svg.getBoundingClientRect();
-    const cx = offsetX;
-    const cy = offsetY;
-    const tx = cx - ((cx - viewport.tx) * newScale) / viewport.scale;
-    const ty = cy - ((cy - viewport.ty) * newScale) / viewport.scale;
-    setViewport({ scale: newScale, tx, ty });
-  };
+    if (!svg) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.95 : 1.05;
+      const newScale = Math.min(4, Math.max(0.5, viewport.scale * factor));
+      const rect = svg.getBoundingClientRect();
+      const viewX = ((e.clientX - rect.left) / rect.width) * width;
+      const viewY = ((e.clientY - rect.top) / rect.height) * height;
+      const graphX = (viewX - viewport.tx) / viewport.scale;
+      const graphY = (viewY - viewport.ty) / viewport.scale;
+      const tx = viewX - graphX * newScale;
+      const ty = viewY - graphY * newScale;
+      setViewport({ scale: newScale, tx, ty });
+    };
+    svg.addEventListener('wheel', handleWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', handleWheel);
+  }, [viewport, width, height]);
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0) return;
+    containerRef.current?.focus();
+    // allow primary or touch
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
+    e.preventDefault();
     setPanning(true);
     lastPos.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const endPan = (e?: React.PointerEvent<SVGSVGElement>) => {
     if (e && lastPos.current && e.pointerId !== lastPos.current.id) return;
     setPanning(false);
-    if (e) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
     lastPos.current = null;
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!panning || !lastPos.current || e.pointerId !== lastPos.current.id) return;
-    const dx = (e.clientX - lastPos.current.x) / viewport.scale;
-    const dy = (e.clientY - lastPos.current.y) / viewport.scale;
+    const dx = (e.clientX - lastPos.current.x) / scaleRef.current;
+    const dy = (e.clientY - lastPos.current.y) / scaleRef.current;
     lastPos.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    setViewport((v) => ({ ...v, tx: v.tx + dx, ty: v.ty + dy }));
+    panAccum.current.dx += dx;
+    panAccum.current.dy += dy;
+    if (panRaf.current === null) {
+      panRaf.current = requestAnimationFrame(() => {
+        setViewport((v) => ({
+          ...v,
+          tx: v.tx + panAccum.current.dx,
+          ty: v.ty + panAccum.current.dy,
+        }));
+        panAccum.current = { dx: 0, dy: 0 };
+        panRaf.current = null;
+      });
+    }
   };
 
   const zoomBy = (factor: number) => {
@@ -485,25 +539,172 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
     setViewport({ scale: 1, tx: 0, ty: 0 });
   };
 
-  const { positions, width, height } = layoutServiceMap(data);
+  const panBy = (dx: number, dy: number) => {
+    setViewport((v) => ({ ...v, tx: v.tx + dx / v.scale, ty: v.ty + dy / v.scale }));
+  };
+
+  const stopKeyPan = () => {
+    keyPanDir.current = { dx: 0, dy: 0 };
+    keyPanLastTs.current = null;
+    if (keyPanRaf.current !== null) {
+      cancelAnimationFrame(keyPanRaf.current);
+      keyPanRaf.current = null;
+    }
+  };
+
+  const keyPanTick = (ts: number) => {
+    if (keyPanLastTs.current === null) keyPanLastTs.current = ts;
+    const dt = ts - keyPanLastTs.current;
+    keyPanLastTs.current = ts;
+    const speedPerSec = 1500; // pixels per second before scale adjustment
+    const dx = keyPanDir.current.dx * speedPerSec * (dt / 1000);
+    const dy = keyPanDir.current.dy * speedPerSec * (dt / 1000);
+    if (dx !== 0 || dy !== 0) {
+      panBy(dx, dy);
+    }
+    keyPanRaf.current = requestAnimationFrame(keyPanTick);
+  };
+
+  const startKeyPan = (dx: number, dy: number) => {
+    keyPanDir.current = { dx, dy };
+    if (keyPanRaf.current === null) {
+      keyPanRaf.current = requestAnimationFrame(keyPanTick);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    let dx = 0;
+    let dy = 0;
+    if (e.key === 'ArrowLeft') dx = -1;
+    else if (e.key === 'ArrowRight') dx = 1;
+    else if (e.key === 'ArrowUp') dy = -1;
+    else if (e.key === 'ArrowDown') dy = 1;
+    else return;
+    e.preventDefault();
+    startKeyPan(dx, dy);
+  };
+
+  const onKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown'
+    ) {
+      stopKeyPan();
+    }
+  };
+
   return (
-    <div className="service-map card">
+    <div
+      className="service-map card"
+      tabIndex={0}
+      ref={containerRef}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+      onBlur={stopKeyPan}
+    >
       <div className="map-controls">
-        <button onClick={() => zoomBy(1.1)} aria-label="Zoom in">
-          +
-        </button>
-        <button onClick={() => zoomBy(0.9)} aria-label="Zoom out">
-          –
-        </button>
-        <button onClick={resetView} aria-label="Reset view">
-          reset
-        </button>
+        <div className="map-zoom">
+          <button onClick={() => zoomBy(1.1)} aria-label="Zoom in">
+            +
+          </button>
+          <button onClick={() => zoomBy(0.9)} aria-label="Zoom out">
+            –
+          </button>
+          <button onClick={resetView} aria-label="Reset view">
+            reset
+          </button>
+        </div>
+        <div className="map-pan">
+          <button
+            onClick={() => panBy(0, -80)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              containerRef.current?.focus();
+              startKeyPan(0, -1);
+            }}
+            onMouseUp={stopKeyPan}
+            onMouseLeave={stopKeyPan}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              containerRef.current?.focus();
+              startKeyPan(0, -1);
+            }}
+            onTouchEnd={stopKeyPan}
+            onTouchCancel={stopKeyPan}
+            aria-label="Pan up"
+          >
+            ↑
+          </button>
+          <div className="map-pan-row">
+            <button
+              onClick={() => panBy(-80, 0)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                containerRef.current?.focus();
+                startKeyPan(-1, 0);
+              }}
+              onMouseUp={stopKeyPan}
+              onMouseLeave={stopKeyPan}
+              onTouchStart={(e) => {
+                e.preventDefault();
+                containerRef.current?.focus();
+                startKeyPan(-1, 0);
+              }}
+              onTouchEnd={stopKeyPan}
+              onTouchCancel={stopKeyPan}
+              aria-label="Pan left"
+            >
+              ←
+            </button>
+            <button
+              onClick={() => panBy(80, 0)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                containerRef.current?.focus();
+                startKeyPan(1, 0);
+              }}
+              onMouseUp={stopKeyPan}
+              onMouseLeave={stopKeyPan}
+              onTouchStart={(e) => {
+                e.preventDefault();
+                containerRef.current?.focus();
+                startKeyPan(1, 0);
+              }}
+              onTouchEnd={stopKeyPan}
+              onTouchCancel={stopKeyPan}
+              aria-label="Pan right"
+            >
+              →
+            </button>
+          </div>
+          <button
+            onClick={() => panBy(0, 80)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              containerRef.current?.focus();
+              startKeyPan(0, 1);
+            }}
+            onMouseUp={stopKeyPan}
+            onMouseLeave={stopKeyPan}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              containerRef.current?.focus();
+              startKeyPan(0, 1);
+            }}
+            onTouchEnd={stopKeyPan}
+            onTouchCancel={stopKeyPan}
+            aria-label="Pan down"
+          >
+            ↓
+          </button>
+        </div>
       </div>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
         className={`service-svg ${panning ? 'panning' : ''}`}
-        onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPan}
@@ -512,15 +713,15 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
         <defs>
           <marker
             id="arrow"
-            viewBox="0 0 10 10"
+            viewBox="0 0 12 12"
             refX="10"
-            refY="5"
+            refY="6"
             markerUnits="strokeWidth"
-            markerWidth="8"
-            markerHeight="6"
+            markerWidth="10"
+            markerHeight="10"
             orient="auto"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155" />
+            <path d="M 0 0 L 12 6 L 0 12 L 3 6 z" fill="#334155" />
           </marker>
         </defs>
         <g transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}>
@@ -528,12 +729,22 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
             const from = positions.get(e.from);
             const to = positions.get(e.to);
             if (!from || !to) return null;
-            const midX = (from.x + to.x) / 2;
-            const path = `M ${from.x} ${from.y} C ${midX} ${from.y}, ${midX} ${to.y}, ${to.x} ${to.y}`;
+            const dx = to.x - from.x;
+            const dy = to.y - from.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const nodeRadius = 18; // circle radius is 16; keep arrows off the node
+            const offsetX = (dx / len) * nodeRadius;
+            const offsetY = (dy / len) * nodeRadius;
+            const startX = from.x + offsetX;
+            const startY = from.y + offsetY;
+            const endX = to.x - offsetX;
+            const endY = to.y - offsetY;
+            const midX = (startX + endX) / 2;
+            const path = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`;
             return (
               <g key={`${e.from}->${e.to}`} className="edge">
                 <path d={path} markerEnd="url(#arrow)" />
-                <text x={midX} y={(from.y + to.y) / 2 - 8} className="edge-label">
+                <text x={midX} y={(startY + endY) / 2 - 8} className="edge-label">
                   {e.count} req · {formatMs(e.avgDurationMs)} · err {e.errorCount}
                 </text>
               </g>
@@ -547,9 +758,6 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
                 <circle cx={pos.x} cy={pos.y} r={16} />
                 <text x={pos.x} y={pos.y + 32} className="node-name">
                   {n.name}
-                </text>
-                <text x={pos.x} y={pos.y + 48} className="node-meta">
-                  spans {n.spanCount}
                 </text>
               </g>
             );
@@ -593,33 +801,64 @@ function layoutServiceMap(data: { nodes: ServiceNode[]; edges: ServiceEdge[] }) 
     if (!level.has(cur)) level.set(cur, curLvl);
   }
 
-  const columns: Map<number, string[]> = new Map();
-  level.forEach((lvl, name) => {
-    const col = columns.get(lvl) ?? [];
-    col.push(name);
-    columns.set(lvl, col);
+  // ensure every node has a level even if disconnected
+  data.nodes.forEach((n) => {
+    if (!level.has(n.name)) level.set(n.name, 0);
   });
 
-  const padding = 120;
+  const columnsMap: Map<number, string[]> = new Map();
+  level.forEach((lvl, name) => {
+    const col = columnsMap.get(lvl) ?? [];
+    col.push(name);
+    columnsMap.set(lvl, col);
+  });
+
+  const columnLevels = Array.from(columnsMap.keys()).sort((a, b) => a - b);
+  let columns = columnLevels.map((lvl) => [...(columnsMap.get(lvl) ?? [])]);
+
   const maxLabelWidth = Math.max(
     0,
     ...data.nodes.map((n) => n.name.length * 7 + 40), // rough text width + node circle
   );
-  const xGap = Math.max(220, maxLabelWidth + 120);
+  const padding = 110;
+  const xGap = Math.max(200, maxLabelWidth + 80); // keep enough room for long names
   const yGap = 110;
 
+  const orderColumn = (col: string[], neighborPos: Map<string, number>) => {
+    return [...col].sort((a, b) => {
+      const ba = neighborPos.has(a) ? neighborPos.get(a)! : Number.POSITIVE_INFINITY;
+      const bb = neighborPos.has(b) ? neighborPos.get(b)! : Number.POSITIVE_INFINITY;
+      if (ba === bb) return a.localeCompare(b);
+      return ba - bb;
+    });
+  };
+
+  for (let iter = 0; iter < 3; iter += 1) {
+    // left to right
+    for (let i = 1; i < columns.length; i += 1) {
+      const prevPos = new Map<string, number>();
+      columns[i - 1].forEach((n, idx) => prevPos.set(n, idx));
+      columns[i] = orderColumn(columns[i], prevPos);
+    }
+    // right to left
+    for (let i = columns.length - 2; i >= 0; i -= 1) {
+      const nextPos = new Map<string, number>();
+      columns[i + 1].forEach((n, idx) => nextPos.set(n, idx));
+      columns[i] = orderColumn(columns[i], nextPos);
+    }
+  }
+
   const positions = new Map<string, { x: number; y: number }>();
-  Array.from(columns.entries()).forEach(([lvl, names]) => {
-    names.sort();
+  columns.forEach((names, colIdx) => {
     names.forEach((name, idx) => {
-      const x = padding + lvl * xGap;
+      const x = padding + colIdx * xGap;
       const y = padding + idx * yGap;
       positions.set(name, { x, y });
     });
   });
 
-  const width = padding * 2 + (columns.size ? (columns.size - 1) * xGap : 0);
-  const maxRows = Math.max(...Array.from(columns.values()).map((c) => c.length));
+  const width = padding * 2 + (columns.length ? (columns.length - 1) * xGap : 0);
+  const maxRows = Math.max(...columns.map((c) => c.length));
   const height = padding * 2 + (maxRows > 0 ? (maxRows - 1) * yGap : 0);
 
   return { positions, width: Math.max(width, 600), height: Math.max(height, 400) };

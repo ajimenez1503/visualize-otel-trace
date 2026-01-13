@@ -127,6 +127,23 @@ button:hover:not(:disabled) {
   gap: 6px;
   margin-bottom: 8px;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.map-zoom,
+.map-pan {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.map-pan {
+  flex-direction: column;
+}
+
+.map-pan-row {
+  display: flex;
+  gap: 6px;
 }
 
 .chip {
@@ -368,6 +385,11 @@ select {
 
 .service-svg.panning {
   cursor: grabbing;
+}
+
+.service-svg,
+.service-svg * {
+  user-select: none;
 }
 
 .edge path {
