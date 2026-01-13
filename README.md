@@ -1,4 +1,4 @@
-# OTel Trace Flame Graph (local, paste-only)
+# OTel Trace Visualizer
 
 A lightweight browser app to paste OpenTelemetry OTLP/JSON traces, validate them, and view a flame-style timeline. All parsing happens client-side; nothing is sent to a server.
 

@@ -14,6 +14,8 @@ export interface ParsedSpan {
   parentSpanId?: string;
   name: string;
   serviceName?: string;
+  kind?: string;
+  resourceAttributes: AttributeMap;
   startTimeMs: number;
   endTimeMs: number;
   durationMs: number;

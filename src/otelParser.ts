@@ -18,6 +18,15 @@ const STATUS_CODE_LOOKUP: Record<number, string> = {
   2: 'ERROR',
 };
 
+const SPAN_KIND_LOOKUP: Record<number, string> = {
+  0: 'UNSPECIFIED',
+  1: 'INTERNAL',
+  2: 'SERVER',
+  3: 'CLIENT',
+  4: 'PRODUCER',
+  5: 'CONSUMER',
+};
+
 export function parseOtelJson(rawText: string): ParseResult {
   const errors: string[] = [];
 
@@ -120,7 +129,8 @@ function normalizeSpans(raw: RawSpanWithContext[], errors: string[]): ParsedSpan
     const spanAttrs = decodeAttributes(span.attributes);
     const mergedAttrs: AttributeMap = { ...resourceAttrs, ...spanAttrs };
     const serviceName =
-      (mergedAttrs['service.name'] as string | undefined) ||
+      (resourceAttrs['service.name'] as string | undefined) ||
+      (spanAttrs['service.name'] as string | undefined) ||
       (span.resource?.service?.name as string | undefined);
 
     const statusCodeRaw = span?.status?.code;
@@ -135,12 +145,14 @@ function normalizeSpans(raw: RawSpanWithContext[], errors: string[]): ParsedSpan
       parentSpanId: span?.parentSpanId || span?.parent_span_id || undefined,
       name: span?.name || '(unknown)',
       serviceName,
+      kind: normalizeKind(span?.kind ?? span?.spanKind ?? span?.['span.kind']),
+      resourceAttributes: resourceAttrs,
       startTimeMs,
       endTimeMs: computedEnd,
       durationMs,
       statusCode,
       statusMessage: span?.status?.message,
-      attributes: mergedAttrs,
+      attributes: spanAttrs,
     });
   });
 
@@ -231,6 +243,16 @@ function decodeAttributes(attrs: any): AttributeMap {
   });
 
   return result;
+}
+
+function normalizeKind(value: unknown): string | undefined {
+  if (typeof value === 'number' && value in SPAN_KIND_LOOKUP) {
+    return SPAN_KIND_LOOKUP[value];
+  }
+  if (typeof value === 'string' && value.trim().length) {
+    return value.trim();
+  }
+  return undefined;
 }
 
 function decodeValue(value: any): AttributeValue | undefined {

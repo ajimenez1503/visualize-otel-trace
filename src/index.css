@@ -23,7 +23,7 @@ a {
 }
 
 .app {
-  max-width: 1200px;
+  max-width: 1360px;
   margin: 0 auto;
   padding: 32px 20px 48px;
 }
@@ -41,6 +41,7 @@ a {
   gap: 12px;
   align-items: center;
   flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
 textarea {
@@ -123,15 +124,70 @@ select {
 }
 
 .flame-container {
-  margin-top: 12px;
+  margin-top: 8px;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   overflow: hidden;
 }
 
+.trace-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.6fr) minmax(300px, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+  align-items: start;
+}
+
+.trace-side {
+  position: sticky;
+  top: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+}
+
+@media (max-width: 960px) {
+  .trace-layout {
+    grid-template-columns: 1fr;
+  }
+  .trace-side {
+    position: static;
+  }
+}
+
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.detail-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.detail-label {
+  color: #475569;
+  font-weight: 600;
+}
+
+.detail-value {
+  color: #0f172a;
+  font-weight: 600;
+  text-align: right;
+}
+
 .flame-header {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 220px 1fr;
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
   padding: 8px 12px;
@@ -141,21 +197,38 @@ select {
 
 .flame-grid {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 220px 1fr;
 }
 
 .flame-row {
   display: contents;
 }
 
+.flame-row:hover .flame-label,
+.flame-row:hover .flame-timeline {
+  background: #f8fafc;
+}
+
+.flame-row {
+  cursor: pointer;
+}
+
+.flame-row.selected .flame-label,
+.flame-row.selected .flame-timeline {
+  background: #eef2ff;
+}
+
 .flame-label {
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid #f1f5f9;
   font-size: 14px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: #0f172a;
+  position: relative;
+  z-index: 2;
+  background: #ffffff;
 }
 
 .flame-label .dot {
@@ -167,9 +240,11 @@ select {
 
 .flame-timeline {
   position: relative;
-  height: 38px;
+  height: 44px;
   border-bottom: 1px solid #f1f5f9;
   background: #ffffff;
+  overflow: hidden;
+  z-index: 1;
 }
 
 .flame-bar {
@@ -192,6 +267,34 @@ select {
   font-weight: 500;
   color: #0f172a;
   opacity: 0.85;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .details-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.code-block {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 8px;
+  border-radius: 10px;
+  overflow: auto;
+  overflow-x: auto;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .hint {
