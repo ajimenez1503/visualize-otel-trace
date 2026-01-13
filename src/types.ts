@@ -1,0 +1,42 @@
+export type AttributeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | AttributeValue[]
+  | Record<string, AttributeValue>;
+
+export type AttributeMap = Record<string, AttributeValue>;
+
+export interface ParsedSpan {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  serviceName?: string;
+  startTimeMs: number;
+  endTimeMs: number;
+  durationMs: number;
+  statusCode?: string;
+  statusMessage?: string;
+  attributes: AttributeMap;
+}
+
+export interface SpanNode extends ParsedSpan {
+  children: SpanNode[];
+}
+
+export interface ParsedTrace {
+  traceId: string;
+  spans: ParsedSpan[];
+  roots: SpanNode[];
+  startTimeMs: number;
+  endTimeMs: number;
+  durationMs: number;
+}
+
+export interface ParseResult {
+  traces: ParsedTrace[];
+  errors: string[];
+}
+
