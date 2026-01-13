@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { parseOtelJson } from './otelParser';
 import { ParsedSpan, ParsedTrace, ServiceEdge, ServiceNode, SpanNode } from './types';
 
@@ -429,10 +429,86 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
     );
   }
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [viewport, setViewport] = useState({ scale: 1, tx: 0, ty: 0 });
+  const [panning, setPanning] = useState(false);
+  const lastPos = useRef<{ x: number; y: number; id: number } | null>(null);
+
+  const onWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    const { offsetX, offsetY, deltaY } = e.nativeEvent;
+    const factor = deltaY > 0 ? 0.95 : 1.05;
+    const newScale = Math.min(4, Math.max(0.5, viewport.scale * factor));
+    const svg = svgRef.current;
+    if (!svg) {
+      setViewport((v) => ({ ...v, scale: newScale }));
+      return;
+    }
+    const { left, top } = svg.getBoundingClientRect();
+    const cx = offsetX;
+    const cy = offsetY;
+    const tx = cx - ((cx - viewport.tx) * newScale) / viewport.scale;
+    const ty = cy - ((cy - viewport.ty) * newScale) / viewport.scale;
+    setViewport({ scale: newScale, tx, ty });
+  };
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    setPanning(true);
+    lastPos.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const endPan = (e?: React.PointerEvent<SVGSVGElement>) => {
+    if (e && lastPos.current && e.pointerId !== lastPos.current.id) return;
+    setPanning(false);
+    if (e) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    lastPos.current = null;
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!panning || !lastPos.current || e.pointerId !== lastPos.current.id) return;
+    const dx = (e.clientX - lastPos.current.x) / viewport.scale;
+    const dy = (e.clientY - lastPos.current.y) / viewport.scale;
+    lastPos.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    setViewport((v) => ({ ...v, tx: v.tx + dx, ty: v.ty + dy }));
+  };
+
+  const zoomBy = (factor: number) => {
+    const newScale = Math.min(4, Math.max(0.5, viewport.scale * factor));
+    setViewport((v) => ({ ...v, scale: newScale }));
+  };
+
+  const resetView = () => {
+    setViewport({ scale: 1, tx: 0, ty: 0 });
+  };
+
   const { positions, width, height } = layoutServiceMap(data);
   return (
     <div className="service-map card">
-      <svg viewBox={`0 0 ${width} ${height}`} className="service-svg">
+      <div className="map-controls">
+        <button onClick={() => zoomBy(1.1)} aria-label="Zoom in">
+          +
+        </button>
+        <button onClick={() => zoomBy(0.9)} aria-label="Zoom out">
+          –
+        </button>
+        <button onClick={resetView} aria-label="Reset view">
+          reset
+        </button>
+      </div>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${width} ${height}`}
+        className={`service-svg ${panning ? 'panning' : ''}`}
+        onWheel={onWheel}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPan}
+        onPointerLeave={endPan}
+      >
         <defs>
           <marker
             id="arrow"
@@ -447,36 +523,38 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
             <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155" />
           </marker>
         </defs>
-        {data.edges.map((e) => {
-          const from = positions.get(e.from);
-          const to = positions.get(e.to);
-          if (!from || !to) return null;
-          const midX = (from.x + to.x) / 2;
-          const path = `M ${from.x} ${from.y} C ${midX} ${from.y}, ${midX} ${to.y}, ${to.x} ${to.y}`;
-          return (
-            <g key={`${e.from}->${e.to}`} className="edge">
-              <path d={path} markerEnd="url(#arrow)" />
-              <text x={midX} y={(from.y + to.y) / 2 - 8} className="edge-label">
-                {e.count} req · {formatMs(e.avgDurationMs)}
-              </text>
-            </g>
-          );
-        })}
-        {data.nodes.map((n) => {
-          const pos = positions.get(n.name);
-          if (!pos) return null;
-          return (
-            <g key={n.name} className="node">
-              <circle cx={pos.x} cy={pos.y} r={16} />
-              <text x={pos.x} y={pos.y + 32} className="node-name">
-                {n.name}
-              </text>
-              <text x={pos.x} y={pos.y + 48} className="node-meta">
-                spans {n.spanCount} · err {n.errorCount}
-              </text>
-            </g>
-          );
-        })}
+        <g transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}>
+          {data.edges.map((e) => {
+            const from = positions.get(e.from);
+            const to = positions.get(e.to);
+            if (!from || !to) return null;
+            const midX = (from.x + to.x) / 2;
+            const path = `M ${from.x} ${from.y} C ${midX} ${from.y}, ${midX} ${to.y}, ${to.x} ${to.y}`;
+            return (
+              <g key={`${e.from}->${e.to}`} className="edge">
+                <path d={path} markerEnd="url(#arrow)" />
+                <text x={midX} y={(from.y + to.y) / 2 - 8} className="edge-label">
+                  {e.count} req · {formatMs(e.avgDurationMs)} · err {e.errorCount}
+                </text>
+              </g>
+            );
+          })}
+          {data.nodes.map((n) => {
+            const pos = positions.get(n.name);
+            if (!pos) return null;
+            return (
+              <g key={n.name} className="node">
+                <circle cx={pos.x} cy={pos.y} r={16} />
+                <text x={pos.x} y={pos.y + 32} className="node-name">
+                  {n.name}
+                </text>
+                <text x={pos.x} y={pos.y + 48} className="node-meta">
+                  spans {n.spanCount}
+                </text>
+              </g>
+            );
+          })}
+        </g>
       </svg>
     </div>
   );
@@ -523,7 +601,11 @@ function layoutServiceMap(data: { nodes: ServiceNode[]; edges: ServiceEdge[] }) 
   });
 
   const padding = 120;
-  const xGap = 220;
+  const maxLabelWidth = Math.max(
+    0,
+    ...data.nodes.map((n) => n.name.length * 7 + 40), // rough text width + node circle
+  );
+  const xGap = Math.max(220, maxLabelWidth + 120);
   const yGap = 110;
 
   const positions = new Map<string, { x: number; y: number }>();

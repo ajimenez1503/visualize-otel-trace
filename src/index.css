@@ -122,6 +122,13 @@ button:hover:not(:disabled) {
   flex-wrap: wrap;
 }
 
+.map-controls {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
 .chip {
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -355,6 +362,12 @@ select {
   background: #ffffff;
   padding: 24px;
   box-sizing: border-box;
+  cursor: grab;
+  touch-action: none;
+}
+
+.service-svg.panning {
+  cursor: grabbing;
 }
 
 .edge path {
