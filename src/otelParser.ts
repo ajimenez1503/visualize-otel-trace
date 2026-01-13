@@ -127,10 +127,13 @@ function normalizeSpans(raw: RawSpanWithContext[], errors: string[]): ParsedSpan
     const durationMs = Math.max(0, computedEnd - startTimeMs);
 
     const spanAttrs = decodeAttributes(span.attributes);
-    const mergedAttrs: AttributeMap = { ...resourceAttrs, ...spanAttrs };
+    const resourceAttrsNormalized: AttributeMap = { ...resourceAttrs };
+    if (!resourceAttrsNormalized['service.name'] && spanAttrs['service.name']) {
+      resourceAttrsNormalized['service.name'] = spanAttrs['service.name'];
+      delete spanAttrs['service.name'];
+    }
     const serviceName =
-      (resourceAttrs['service.name'] as string | undefined) ||
-      (spanAttrs['service.name'] as string | undefined) ||
+      (resourceAttrsNormalized['service.name'] as string | undefined) ||
       (span.resource?.service?.name as string | undefined);
 
     const statusCodeRaw = span?.status?.code;
@@ -146,7 +149,7 @@ function normalizeSpans(raw: RawSpanWithContext[], errors: string[]): ParsedSpan
       name: span?.name || '(unknown)',
       serviceName,
       kind: normalizeKind(span?.kind ?? span?.spanKind ?? span?.['span.kind']),
-      resourceAttributes: resourceAttrs,
+      resourceAttributes: resourceAttrsNormalized,
       startTimeMs,
       endTimeMs: computedEnd,
       durationMs,

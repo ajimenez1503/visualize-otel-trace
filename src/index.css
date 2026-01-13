@@ -115,6 +115,29 @@ button:hover:not(:disabled) {
   flex-wrap: wrap;
 }
 
+.view-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
 select {
   padding: 10px 12px;
   border-radius: 10px;
@@ -136,6 +159,10 @@ select {
   gap: 10px;
   margin-top: 8px;
   align-items: start;
+}
+
+.service-map-full {
+  grid-template-columns: 1fr;
 }
 
 .trace-side {
@@ -300,5 +327,65 @@ select {
 .hint {
   color: #475569;
   font-size: 13px;
+}
+
+.service-map {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.service-map-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pill-warn {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.service-svg {
+  width: 100%;
+  min-height: 400px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.edge path {
+  stroke: #334155;
+  stroke-width: 3;
+  fill: none;
+  opacity: 0.85;
+}
+
+.edge-label {
+  fill: #334155;
+  font-size: 12px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.node circle {
+  fill: #0ea5e9;
+  stroke: #0f172a;
+  stroke-width: 1.5;
+}
+
+.node-name {
+  fill: #0f172a;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.node-meta {
+  fill: #475569;
+  font-size: 12px;
+  text-anchor: middle;
 }
 

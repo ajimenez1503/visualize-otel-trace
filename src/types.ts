@@ -24,6 +24,21 @@ export interface ParsedSpan {
   attributes: AttributeMap;
 }
 
+export interface ServiceNode {
+  name: string;
+  spanCount: number;
+  errorCount: number;
+  avgDurationMs: number;
+}
+
+export interface ServiceEdge {
+  from: string;
+  to: string;
+  count: number;
+  errorCount: number;
+  avgDurationMs: number;
+}
+
 export interface SpanNode extends ParsedSpan {
   children: SpanNode[];
 }
