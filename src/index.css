@@ -406,6 +406,17 @@ select {
   dominant-baseline: central;
 }
 
+.edge-error path {
+  stroke: #ef4444 !important;
+  stroke-width: 3.5;
+  opacity: 0.95;
+}
+
+.edge-error .edge-label {
+  fill: #ef4444 !important;
+  font-weight: 700;
+}
+
 .node circle {
   fill: #0ea5e9;
   stroke: #0f172a;

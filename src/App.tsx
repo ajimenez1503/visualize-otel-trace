@@ -723,6 +723,18 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
           >
             <path d="M 0 0 L 12 6 L 0 12 L 3 6 z" fill="#334155" />
           </marker>
+          <marker
+            id="arrow-error"
+            viewBox="0 0 12 12"
+            refX="10"
+            refY="6"
+            markerUnits="strokeWidth"
+            markerWidth="10"
+            markerHeight="10"
+            orient="auto"
+          >
+            <path d="M 0 0 L 12 6 L 0 12 L 3 6 z" fill="#ef4444" />
+          </marker>
         </defs>
         <g transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}>
           {data.edges.map((e) => {
@@ -741,10 +753,22 @@ function ServiceMap({ data }: { data: { nodes: ServiceNode[]; edges: ServiceEdge
             const endY = to.y - offsetY;
             const midX = (startX + endX) / 2;
             const path = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`;
+            const hasErrors = e.errorCount > 0;
             return (
-              <g key={`${e.from}->${e.to}`} className="edge">
-                <path d={path} markerEnd="url(#arrow)" />
-                <text x={midX} y={(startY + endY) / 2 - 8} className="edge-label">
+              <g key={`${e.from}->${e.to}`} className={`edge ${hasErrors ? 'edge-error' : ''}`}>
+                <path
+                  d={path}
+                  markerEnd={hasErrors ? 'url(#arrow-error)' : 'url(#arrow)'}
+                  stroke={hasErrors ? '#ef4444' : '#334155'}
+                  strokeWidth={hasErrors ? 3 : 2}
+                />
+                <text
+                  x={midX}
+                  y={(startY + endY) / 2 - 8}
+                  className="edge-label"
+                  fill={hasErrors ? '#ef4444' : '#334155'}
+                  fontWeight={hasErrors ? 600 : 500}
+                >
                   {e.count} req · {formatMs(e.avgDurationMs)} · err {e.errorCount}
                 </text>
               </g>
@@ -820,9 +844,9 @@ function layoutServiceMap(data: { nodes: ServiceNode[]; edges: ServiceEdge[] }) 
     0,
     ...data.nodes.map((n) => n.name.length * 7 + 40), // rough text width + node circle
   );
-  const padding = 110;
-  const xGap = Math.max(200, maxLabelWidth + 80); // keep enough room for long names
-  const yGap = 110;
+  const padding = 90;
+  const xGap = Math.max(160, maxLabelWidth + 60); // tighter spacing while leaving room for labels
+  const yGap = 90;
 
   const orderColumn = (col: string[], neighborPos: Map<string, number>) => {
     return [...col].sort((a, b) => {
